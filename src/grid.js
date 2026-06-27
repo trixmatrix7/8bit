@@ -5,17 +5,29 @@
   const LF = (window.LF = window.LF || {});
   const C = LF.CONFIG;
 
-  /* ---- gecachte Win-Texturen (warmes Glow-Flare + Schockwellen-Ring) ---- */
+  /* ---- Neon-Akzentfarbe je Symbol-Art (passt zur 8-Bit/Arcade-Palette) ---- */
+  function accentFor(kind) {
+    switch (kind) {
+      case "scatter": return 0xff3cd6; // Magenta (BOOM)
+      case "wild":    return 0x33a0ff; // Blau (WILD-Text)
+      case "high":    return 0xffd21e; // Gold/Gelb (Coin/Spray)
+      case "mid":     return 0x18e0ff; // Cyan (Boombox/Money)
+      default:        return 0x49ff3a; // Neon-Grün (Royals K/Q/J)
+    }
+  }
+
+  /* ---- gecachte Win-Texturen (neutral weiß -> per .tint in Neon gefärbt) ---- */
   let _glowTex = null, _ringTex = null;
   function glowTex() {
     if (_glowTex) return _glowTex;
     const s = 256, cv = document.createElement("canvas"); cv.width = cv.height = s;
     const ctx = cv.getContext("2d");
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
-    g.addColorStop(0, "rgba(255,208,112,0.92)");
-    g.addColorStop(0.4, "rgba(255,168,66,0.46)");
-    g.addColorStop(0.75, "rgba(238,134,44,0.14)");
-    g.addColorStop(1, "rgba(238,134,44,0)");
+    // NEUTRAL weiß -> wird pro Symbol per .tint in die Neon-Akzentfarbe gefärbt (Arcade-Look).
+    g.addColorStop(0, "rgba(255,255,255,0.95)");
+    g.addColorStop(0.4, "rgba(255,255,255,0.46)");
+    g.addColorStop(0.75, "rgba(255,255,255,0.13)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
     _glowTex = PIXI.Texture.from(cv); return _glowTex;
   }
@@ -23,10 +35,12 @@
     if (_ringTex) return _ringTex;
     const s = 256, cv = document.createElement("canvas"); cv.width = cv.height = s;
     const ctx = cv.getContext("2d");
-    const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.30, s / 2, s / 2, s * 0.5);
-    g.addColorStop(0, "rgba(255,240,200,0)");
-    g.addColorStop(0.55, "rgba(255,236,186,0.95)");
-    g.addColorStop(1, "rgba(255,236,186,0)");
+    const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.32, s / 2, s / 2, s * 0.5);
+    // schärferer, weißer Schockwellen-Ring (per .tint einfärbbar) — knalliger/arcade.
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.62, "rgba(255,255,255,0.98)");
+    g.addColorStop(0.82, "rgba(255,255,255,0.55)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
     _ringTex = PIXI.Texture.from(cv); return _ringTex;
   }
@@ -38,9 +52,9 @@
     const ctx = cv.getContext("2d");
     const g = ctx.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
     g.addColorStop(0, "rgba(255,255,255,1)");
-    g.addColorStop(0.22, "rgba(255,236,170,0.95)");
-    g.addColorStop(0.5, "rgba(255,190,90,0.45)");
-    g.addColorStop(1, "rgba(255,170,60,0)");
+    g.addColorStop(0.22, "rgba(255,255,255,0.95)");
+    g.addColorStop(0.5, "rgba(255,255,255,0.45)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
     _cometTex = PIXI.Texture.from(cv); return _cometTex;
   }
@@ -49,9 +63,9 @@
     const s = 256, cv = document.createElement("canvas"); cv.width = cv.height = s;
     const ctx = cv.getContext("2d");
     const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.40, s / 2, s / 2, s * 0.5);
-    g.addColorStop(0, "rgba(255,224,150,0)");
-    g.addColorStop(0.62, "rgba(255,220,140,0.55)");
-    g.addColorStop(1, "rgba(255,220,140,0)");
+    g.addColorStop(0, "rgba(255,255,255,0)");
+    g.addColorStop(0.62, "rgba(255,255,255,0.55)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
     _trackTex = PIXI.Texture.from(cv); return _trackTex;
   }
@@ -297,6 +311,9 @@
     setSymbol(def) {
       this.def = def;
       const s = C.CELL;
+      // Neon-Akzent dieses Symbols — Glow/Flash/Ring/Orbit ziehen sich diese Farbe.
+      this._accentCol = accentFor(def.kind);
+      this.glow.tint = this._accentCol;
       const tex = (LF.textures && LF.textures[def.id]) || null;
       if (tex) {
         this.sprite.texture = tex;
@@ -334,15 +351,16 @@
       if (this._dead) return;
       const b = this._spBase || 1, sp = this.sprite, s = C.CELL, k = this.def.kind;
       // Pop-Stärke (Win-Intensität ~30% reduziert: Aufschlag über 1.0 × 0.7).
-      const pop = k === "scatter" ? 1.32 : k === "wild" ? 1.29 : k === "high" ? 1.28 : k === "mid" ? 1.24 : 1.18;
+      const pop = k === "scatter" ? 1.40 : k === "wild" ? 1.36 : k === "high" ? 1.34 : k === "mid" ? 1.30 : 1.24;
       LF.tween.killOf(sp.scale); LF.tween.killOf(sp); LF.tween.killOf(this.flash); LF.tween.killOf(this.flash.scale); LF.tween.killOf(this.glow); LF.tween.killOf(this.backdrop);
 
-      // Flash = gleiche Textur, additiv, warm getönt — "Symbol leuchtet auf".
-      this.flash.texture = sp.texture; this.flash.tint = 0xfff0cf; this.flash.scale.set(b); this.flash.rotation = 0; this.flash.alpha = 0;
+      // Flash = gleiche Textur, additiv, in Neon-Akzent getönt — "Symbol leuchtet auf".
+      this.flash.texture = sp.texture; this.flash.tint = this._accentCol || 0xffffff; this.flash.scale.set(b); this.flash.rotation = 0; this.flash.alpha = 0;
       this.glow.alpha = 0; this.backdrop.alpha = 0;
       // Schockwellen-Ring (expandiert + fadet) — vor das Glow legen.
       const ring = new PIXI.Sprite(ringTex());
       ring.anchor.set(0.5); ring.position.set(s / 2, s / 2); ring.blendMode = PIXI.BLEND_MODES.ADD;
+      ring.tint = this._accentCol || 0xffffff;
       ring.width = ring.height = s * 0.85; ring.alpha = 0.66;
       this.addChildAt(ring, 0);
 
@@ -393,13 +411,13 @@
       if (this._dead) return;
       const b = this._spBase || 1;
       LF.tween.killOf(this.sprite.scale); LF.tween.killOf(this.glow); LF.tween.killOf(this.backdrop); LF.tween.killOf(this.flash);
-      // Sanfter, gleichmäßiger Zoom zurück auf Ursprung: inOutQuad startet WEICH -> kein
-      // Losschnappen nach dem kurzen Halten (das war der "Pause-Ruckler"). Glow/Backdrop faden mit.
+      // Direkter, glatter Rückweg auf Ursprung: outQuad startet SOFORT (kein Ease-In-Hänger
+      // vor dem Zurückgehen) und landet sanft aus. Glow/Backdrop faden synchron mit.
       await Promise.all([
-        LF.tween.to(this.sprite.scale, { x: b, y: b }, 240, LF.ease.inOutQuad),
-        LF.tween.to(this.glow, { alpha: 0 }, 240, LF.ease.inOutQuad),
-        LF.tween.to(this.backdrop, { alpha: 0 }, 240, LF.ease.inOutQuad),
-        LF.tween.to(this.flash, { alpha: 0 }, 160, LF.ease.outQuad),
+        LF.tween.to(this.sprite.scale, { x: b, y: b }, 190, LF.ease.outQuad),
+        LF.tween.to(this.glow, { alpha: 0 }, 190, LF.ease.outQuad),
+        LF.tween.to(this.backdrop, { alpha: 0 }, 190, LF.ease.outQuad),
+        LF.tween.to(this.flash, { alpha: 0 }, 150, LF.ease.outQuad),
       ]);
       if (!this._dead) this.sprite.rotation = 0;
     }
@@ -444,8 +462,9 @@
       const o = new PIXI.Container(); o.position.set(s / 2, s / 2); o.alpha = 0;
       const track = new PIXI.Sprite(trackTex());
       track.anchor.set(0.5); track.width = track.height = s * 1.1; track.blendMode = PIXI.BLEND_MODES.ADD; track.alpha = 0;
+      track.tint = this._accentCol || 0xffffff;
       o.addChild(track);
-      const mk = (size) => { const c = new PIXI.Sprite(cometTex()); c.anchor.set(0.5); c.width = c.height = size; c.blendMode = PIXI.BLEND_MODES.ADD; return c; };
+      const mk = (size) => { const c = new PIXI.Sprite(cometTex()); c.anchor.set(0.5); c.width = c.height = size; c.blendMode = PIXI.BLEND_MODES.ADD; c.tint = this._accentCol || 0xffffff; return c; };
       const c1 = mk(s * 0.44); c1.position.set(R, 0);
       const c2 = mk(s * 0.28); c2.position.set(-R, 0);
       o.addChild(c1); o.addChild(c2);
@@ -634,9 +653,10 @@
 
       for (let i = 0; i < remaining.length; i++) {
         const c = remaining[i];
-        this._setSweatColumns(remaining.slice(i), c);   // alle ausstehenden markiert, aktive pulsiert
+        this._setSweatColumns([c], c);                  // NUR die nächste Walze leuchtet (nicht alle)
         if (LF.sound && LF.sound.tension) LF.sound.tension(i);
-        await this._dropColumn(c, true, 0);
+        await LF.delay(C.TIMING.sweatHold || 500);      // kurzer STOPP, Walze leuchtet -> dann droppt sie
+        await this._dropColumn(c, true, 0);             // langsam reinfallen
         this._clearColHighlight(c);
         // Neuer Scatter gelandet? -> sofort orbiten + Reveal-Ding
         if (this._orbitScatters() && LF.sound && LF.sound.scatterReveal) LF.sound.scatterReveal();
@@ -645,7 +665,9 @@
 
       this._clearSweatColumns();
       this._stopPolice(police);
-      if (LF.sound && LF.sound.stopSweat) LF.sound.stopSweat();
+      // Kick-Loop nur stoppen, wenn KEIN Trigger kommt (<3 Scatter). Bei 3+ läuft er nahtlos
+      // bis FS-Ende durch (Engine stoppt ihn dort via stopFSLoop).
+      if (LF.sound && LF.sound.stopSweat && this.countScatters() < 3) LF.sound.stopSweat();
       await LF.delay(240); // kurzer "Moment der Wahrheit" — Orbits laufen weiter
     }
 
@@ -688,8 +710,8 @@
       return this[key];
     }
     _startPolice() {
-      const red = new PIXI.Sprite(this._glowTexture("255,48,48"));
-      const blue = new PIXI.Sprite(this._glowTexture("64,118,255"));
+      const red = new PIXI.Sprite(this._glowTexture("255,40,200"));   // Neon-Magenta (Arcade-Attract-Licht)
+      const blue = new PIXI.Sprite(this._glowTexture("40,220,255"));  // Neon-Cyan
       for (const sp of [red, blue]) {
         sp.anchor.set(0.5);
         sp.blendMode = PIXI.BLEND_MODES.ADD;
@@ -735,7 +757,7 @@
       glow.blendMode = PIXI.BLEND_MODES.ADD; glow.alpha = 0; cont.addChild(glow);
       // heller, dicker Gold-Rahmen + dünne Innenlinie
       const frame = new PIXI.Graphics();
-      frame.lineStyle({ width: 4.5, color: 0xffd633, alpha: 1, alignment: 0 });
+      frame.lineStyle({ width: 4.5, color: 0x49ff3a, alpha: 1, alignment: 0 });
       frame.drawRoundedRect(x - 1, -1, s + 2, h + 2, 9);
       frame.lineStyle({ width: 1.5, color: 0xffffff, alpha: 0.7, alignment: 0 });
       frame.drawRoundedRect(x + 3, 3, s - 6, h - 6, 7);
@@ -893,6 +915,80 @@
       if (!sprites.length) return;
       await LF.delay(C.TIMING.winHold || 220);
       await this.clearWins(sprites);
+    }
+
+    /* ============ BOOK FREE SPINS: Fill + Expand-Animation ============ */
+    // Festes Board (idGrid[col][row]=id) reinfallen lassen (ohne Scatter-Sweat).
+    async spawnBook(idGrid) {
+      this._clear();
+      for (let c = 0; c < C.COLS; c++)
+        for (let r = 0; r < C.ROWS; r++) {
+          const def = LF.SYMBOL_BY_ID[idGrid[c][r]] || C.SYMBOLS[0];
+          this._placeAbove(def, c, r);
+        }
+      const drops = [];
+      for (let c = 0; c < C.COLS; c++) drops.push(this._dropColumn(c, false, c));
+      await Promise.all(drops);
+    }
+
+    // Expand: jede Walze im reelPlan wird komplett zum Special. Die Felder poppen
+    // VON OBEN NACH UNTEN nacheinander, aber 1 pro Walze PARALLEL (row-synchron).
+    async expandBook(reelPlan) {
+      if (!reelPlan || !reelPlan.length) return;
+      // kurzer Neon-Blitz auf den bereits gelandeten Originalen
+      for (const rp of reelPlan) for (let r = 0; r < C.ROWS; r++) {
+        const sp = this.cells[rp.col][r];
+        if (sp && !sp._dead && sp.def.id === rp.id) { sp.glow.alpha = 0.6; LF.tween.to(sp.glow, { alpha: 0 }, 320, LF.ease.outQuad); }
+      }
+      for (let row = 0; row < C.ROWS; row++) {
+        const pops = [];
+        for (const rp of reelPlan) {
+          const sp = this.cells[rp.col][row];
+          if (sp && !sp._dead && sp.def.id !== rp.id) pops.push(this._popTo(sp, rp.id));
+        }
+        if (pops.length) {
+          if (LF.sound && LF.sound.connect) LF.sound.connect(Math.min(row + 1, 6)); // steigende Tonhöhe nach unten
+          await Promise.all(pops);
+          await LF.delay(58);
+        }
+      }
+    }
+
+    // Eine Zelle ins Special umpoppen: schrumpfen -> Textur tauschen -> Neon-Pop.
+    async _popTo(sp, id) {
+      if (sp._dead) return;
+      LF.tween.killOf(sp.sprite.scale);
+      await LF.tween.to(sp.sprite.scale, { x: 0.05, y: 0.05 }, 80, LF.ease.inQuad);
+      if (sp._dead) return;
+      sp.setSymbol(LF.SYMBOL_BY_ID[id]);
+      const b = sp._spBase || 1;
+      sp.sprite.scale.set(0.05);
+      sp.flash.texture = sp.sprite.texture; sp.flash.tint = sp._accentCol || 0xffffff; sp.flash.scale.set(b); sp.flash.alpha = 0.6;
+      sp.glow.alpha = 0.55;
+      LF.tween.to(sp.flash, { alpha: 0 }, 220, LF.ease.outQuad);
+      LF.tween.to(sp.glow, { alpha: 0 }, 280, LF.ease.outQuad);
+      await LF.tween.to(sp.sprite.scale, { x: b, y: b }, 170, LF.ease.outBack);
+    }
+
+    // Win-Lines: neon-Linien laufen durch die aufgeklappten Walzen (oben -> unten), in der
+    // Akzentfarbe des Symbols. Rein kosmetisch ("durchlaufende" Gewinnlinien).
+    async bookWinLines(cols, id) {
+      if (!cols || !cols.length) return;
+      const col = (LF.SYMBOL_BY_ID[id] && accentFor(LF.SYMBOL_BY_ID[id].kind)) || 0xffffff;
+      const xs = cols.map((c) => c * (C.CELL + C.GAP));
+      const minX = Math.min.apply(null, xs) - 3, maxX = Math.max.apply(null, xs) + C.CELL + 3;
+      const cont = new PIXI.Container(); cont.zIndex = 7; this.addChild(cont);
+      for (let row = 0; row < C.ROWS; row++) {
+        const y = row * (C.CELL + C.GAP) + C.CELL / 2;
+        const g = new PIXI.Graphics();
+        g.lineStyle({ width: 6, color: col, alpha: 1, cap: "round" });
+        g.moveTo(minX, y); g.lineTo(maxX, y);
+        g.blendMode = PIXI.BLEND_MODES.ADD; g.alpha = 0; cont.addChild(g);
+        LF.tween.to(g, { alpha: 0.95 }, 90, LF.ease.outQuad).then(() => LF.tween.to(g, { alpha: 0 }, 300, LF.ease.outQuad));
+        await LF.delay(55);   // durchlaufend von oben nach unten
+      }
+      await LF.delay(200);
+      if (cont.parent) cont.parent.removeChild(cont); cont.destroy({ children: true });
     }
 
     // [UNUSED ab Ways-Umstellung — kein Tumble mehr. Bleibt für evtl. Cascade-Modus.]

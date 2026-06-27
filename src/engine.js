@@ -108,9 +108,14 @@
         await this.grid.scatterWinBurst();  // Scatter-Win-Animation (Kauf -> immer Trigger)
         await LF.delay(300);
         await this.grid.playFSTransition(); // Grid dreht sich in sich ein
-        await this.ui.showFreeSpinsIntro(award); // Intro öffnet sich
-        await this.grid.restoreFromTransition(); // Grid zurücksetzen
-        await this._runFreeSpins(award);
+        if (C.FREESPINS.mode === "book") {
+          await this.grid.restoreFromTransition();
+          await this._runBookFreeSpins(Math.min(5, scatters));
+        } else {
+          await this.ui.showFreeSpinsIntro(award); // Intro öffnet sich
+          await this.grid.restoreFromTransition(); // Grid zurücksetzen
+          await this._runFreeSpins(award);
+        }
 
         await this._settleWin();
       } catch (e) {
@@ -153,9 +158,14 @@
           await this.grid.scatterWinBurst();        // Scatter-Win-Animation (stoppt Orbits) + Win-Sound
           await LF.delay(300);
           await this.grid.playFSTransition();       // Grid dreht sich in sich ein
-          await this.ui.showFreeSpinsIntro(award);  // Intro öffnet sich (START)
-          await this.grid.restoreFromTransition();  // Grid für die Free Spins zurücksetzen
-          await this._runFreeSpins(award);
+          if (C.FREESPINS.mode === "book") {
+            await this.grid.restoreFromTransition();
+            await this._runBookFreeSpins(Math.min(5, base.scatters));
+          } else {
+            await this.ui.showFreeSpinsIntro(award);  // Intro öffnet sich (START)
+            await this.grid.restoreFromTransition();  // Grid für die Free Spins zurücksetzen
+            await this._runFreeSpins(award);
+          }
         } else {
           this.grid.stopAllOrbits();                // kein Trigger -> Orbits ausblenden
         }
@@ -271,6 +281,68 @@
       }
 
       this.grid.allowScatterRefill = false;
+      const fsWin = (this._runningX - startX) * this.stake;
+      await this.ui.showFreeSpinsEnd(fsWin);
+      this.ui.hideFreeSpins();
+    }
+
+    /* ---------- Book Free Spins (Expanding-Symbol-Feature) ----------
+       tier 3/4/5 zieht 1/2/3 Symbole, die voll auf die Walzen expandieren wo sie
+       landen. Pay = Coverage je Special (math.js). Center-Win zählt beschleunigend hoch. */
+    async _runBookFreeSpins(tier) {
+      const bk = C.FREESPINS.book;
+      const rng = () => this.rng.random();          // math.js erwartet eine rng()-Funktion
+      const count = (bk.specials && bk.specials[tier]) || 1;
+      const specials = LF.Math.pickBookSpecials(rng, count);
+
+      await this.ui.showBookSelection(specials);   // coole Auslosung + Halter neben dem Grid
+
+      let total = C.FREESPINS.trigger[tier] || 10, done = 0;
+      const startX = this._runningX;
+      this.ui.showFreeSpins(total);
+      this.ui.bookMode(true);
+      if (LF.sound && LF.sound.startFSLoop) LF.sound.startFSLoop();   // Tekno-Kick-Loop oben drauf, ganzes Feature
+      await LF.delay(400);
+
+      while (done < total && done < C.FREESPINS.maxSpins) {
+        done++;
+        this.ui.updateFreeSpins(done, total);
+
+        const board = LF.Math.bookBoard(rng, specials);
+        if (LF.sound) LF.sound.spin();
+        await this.grid.spawnBook(board.grid);
+        await LF.delay(160);
+
+        // Sequenziell: erst EIN Symbol aufklappen -> Win-Lines durchlaufen -> Win mittig
+        // hochzählen, DANN das nächste (klein -> groß). Nur Symbole über ihrer Schwelle.
+        for (const exp of board.expansions) {
+          await this.grid.expandBook(exp.cols.map((c) => ({ col: c, id: exp.id })));   // dieses Symbol aufklappen
+          await this.grid.bookWinLines(exp.cols, exp.id);                              // Win-Lines durchlaufend
+          if (exp.win > 0) {
+            const prev = this._runningX;
+            this._runningX += exp.win;
+            if (LF.sound) LF.sound.win(exp.win >= 200 ? 3 : exp.win >= 30 ? 2 : 1);
+            await this.ui.bookCountUp(prev * this.stake, this._runningX * this.stake, exp.id);  // Win dieses Symbols, mittig
+            this.ui.setWin(this._runningX * this.stake);
+          }
+          await LF.delay(220);
+        }
+
+        if (board.scatters >= 3) {                          // Retrigger
+          const ex = LF.Math.bookRetriggerSpins(board.scatters);
+          if (ex > 0) {
+            total += ex;
+            this.ui.flashMessage("+" + ex + " FREE SPINS");
+            this.ui.updateFreeSpins(done, total);
+            await LF.delay(700);
+          }
+        }
+        await LF.delay(C.TIMING.betweenSpinsFS);
+      }
+
+      if (LF.sound && LF.sound.stopFSLoop) LF.sound.stopFSLoop();
+      this.ui.bookMode(false);
+      this.ui.hideBookHolders();
       const fsWin = (this._runningX - startX) * this.stake;
       await this.ui.showFreeSpinsEnd(fsWin);
       this.ui.hideFreeSpins();

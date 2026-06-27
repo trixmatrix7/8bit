@@ -39,9 +39,18 @@
       if (this.ctx.state === "suspended") this.ctx.resume();
       // Musik bei erster Geste laden + starten (sofern aktiviert)
       this._loadMusic();
+      // Sweat-/FS-Kick-Loop vorladen -> startet später INSTANT (kein Decode-Delay)
+      this._loadSfx("assets/audio/sweat_loop.ogg");
     }
 
     setEnabled(on) { this.enabled = !!on; }
+
+    // Musik-Lautstärke 0..1 (Regler). Wirkt live, außer die Musik ist gerade geduckt (Sweat/FS-Kick).
+    setMusicVolume(v) {
+      v = Math.max(0, Math.min(1, v));
+      this.musicVolume = v;
+      if (this.musicGain && !this._sweatOn) this.musicGain.gain.value = v;
+    }
 
     setMusic(on) {
       this.musicEnabled = !!on;
@@ -101,19 +110,18 @@
     }
 
     /* ---------- Sweat-Loop (Anticipation); Datei optional ---------- */
+    // Sweat = durchgehender Tekno-Kick-Loop. Startet wenn der 2. Scatter landet, schaltet die
+    // Background-Musik INSTANT aus und läuft (EIN Loop) bis getriggert bzw. bis FS-Ende durch.
     startSweat() {
       if (!this.ctx || this._sweatOn) return;
       this._sweatOn = true;
+      if (this.musicGain) this.musicGain.gain.value = 0;   // Background-Musik aus (instant)
       this._loadSfx("assets/audio/sweat_loop.ogg").then((buf) => {
-        if (!this._sweatOn || !this.ctx) return;
-        if (buf) {
-          const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
-          const g = this.ctx.createGain(); g.gain.value = 0.5;
-          src.connect(g); g.connect(this.master); src.start(0);
-          this._sweatNodes = { src, g };
-        } else {
-          this._sweatProc(); // prozeduraler steigender Puls als Fallback
-        }
+        if (!this._sweatOn || !this.ctx || !buf) return;
+        const src = this.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const g = this.ctx.createGain(); g.gain.value = 0.62;
+        src.connect(g); g.connect(this.master); src.start(0);
+        this._sweatNodes = { src, g };
       });
     }
     _sweatProc() {
@@ -130,7 +138,14 @@
         try { this._sweatNodes.src.disconnect(); } catch (e) {}
         this._sweatNodes = null;
       }
+      // Background-Musik direkt wieder an (Gain zurück + sicherstellen dass sie läuft)
+      if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
+      if (this.musicEnabled) this.startMusic();
     }
+
+    /* ---------- FS: DERSELBE durchgehende Kick-Loop (läuft schon ab dem 2. Scatter) ---------- */
+    startFSLoop() { this.startSweat(); }   // idempotent -> kein zweiter Loop, nahtlos weiter
+    stopFSLoop() { this.stopSweat(); }      // FS-Ende -> Kick aus, Background-Musik wieder an
     // Ding, wenn während des Sweats ein (weiterer) Scatter aufgedeckt wird.
     scatterReveal() {
       this._tone({ freq: 1320, dur: 0.16, type: "sine", gain: 0.16 });
@@ -139,8 +154,7 @@
     }
     // Großer Scatter-Win-Sound beim FS-Trigger (prozedurale Fanfare; keine Datei -> kein 404).
     scatterWin() {
-      this.stopSweat();
-      if (!this.ctx) return;
+      if (!this.ctx) return;   // Kick-Loop NICHT stoppen -> läuft nahtlos in die Free Spins weiter
       const notes = [523, 659, 784, 1046, 1318];
       for (let i = 0; i < notes.length; i++) this._tone({ freq: notes[i], dur: 0.32, type: "triangle", gain: 0.16, when: i * 0.085 });
       this._noise({ dur: 0.5, gain: 0.05, freq: 800, sweepTo: 4000, type: "bandpass" });

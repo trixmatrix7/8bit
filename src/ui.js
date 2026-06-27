@@ -324,7 +324,7 @@
     /* =================== RAHMEN / GRID-HINTERGRUND =================== */
     _buildFrame() {
       const gx = C.GRID_X, gy = C.GRID_Y, gw = C.GRID_W, gh = C.GRID_H;
-      const pad = 22;
+      const REVEAL = 8; // Grid sitzt minimal innerhalb der Rahmen-Öffnung
 
       const frame = new PIXI.Container();
       this.root.addChild(frame);
@@ -334,23 +334,16 @@
       scrim.position.set(gx + gw / 2, gy + gh / 2);
       frame.addChild(scrim);
 
-      // Holzrahmen (Platzhalter)
-      const wood = new PIXI.Graphics();
-      wood.beginFill(COL.woodDark);
-      wood.drawRoundedRect(gx - pad - 6, gy - pad - 6, gw + (pad + 6) * 2, gh + (pad + 6) * 2, 22);
-      wood.endFill();
-      wood.beginFill(COL.wood);
-      wood.drawRoundedRect(gx - pad, gy - pad, gw + pad * 2, gh + pad * 2, 18);
-      wood.endFill();
-      // dunkles Innenpanel
-      wood.beginFill(COL.panel);
-      wood.drawRoundedRect(gx - 8, gy - 8, gw + 16, gh + 16, 12);
-      wood.endFill();
-      frame.addChild(wood);
+      // Board-Hintergrund (hinter den Symbolen) — füllt die Rahmen-Öffnung
+      const board = new PIXI.Graphics();
+      board.beginFill(0x0b0e16); // dunkles "CRT/Arcade"-Board, damit die Neon-Symbole knallen
+      board.drawRoundedRect(gx - REVEAL, gy - REVEAL, gw + REVEAL * 2, gh + REVEAL * 2, 12);
+      board.endFill();
+      frame.addChild(board);
 
       // Zell-Trennlinien (Gitter)
       const lines = new PIXI.Graphics();
-      lines.lineStyle(2, COL.cellLine, 0.8);
+      lines.lineStyle(2, 0x24304a, 0.55);
       for (let c = 0; c <= C.COLS; c++) {
         const x = gx + c * (C.CELL + C.GAP) - C.GAP / 2;
         lines.moveTo(x, gy - 4); lines.lineTo(x, gy + gh + 4);
@@ -360,6 +353,17 @@
         lines.moveTo(gx - 4, y); lines.lineTo(gx + gw + 4, y);
       }
       frame.addChild(lines);
+
+      // === Metall-Industrie-Rahmen (dein Artwork, assets/ui/grid_frame.png) ===
+      // Bild 512×512; transparente Innenöffnung gemessen: x 68..443 / y 66..440 (≈375×374),
+      // Loch-Mitte (255.5, 253). Öffnung exakt auf Grid + 2×REVEAL skaliert, auf Grid-Mitte zentriert.
+      const FRAME_IMG = 512, OPEN = 375, OPEN_CX = 255.5, OPEN_CY = 253.0;
+      const fr = new PIXI.Sprite(PIXI.Texture.from("assets/ui/grid_frame.png"));
+      fr.anchor.set(OPEN_CX / FRAME_IMG, OPEN_CY / FRAME_IMG);
+      fr.scale.set((gw + REVEAL * 2) / OPEN);
+      fr.position.set(gx + gw / 2, gy + gh / 2);
+      frame.addChild(fr);
+      this._frameMetal = fr;
 
       this._frameUnder = frame; // Grid wird DARÜBER eingehängt (siehe main.js)
     }
@@ -1058,6 +1062,119 @@
     }
     hideFreeSpins() { this.fsLayer.visible = false; this.multPop.alpha = 0; }
 
+    /* ============ BOOK FREE SPINS — UI (Auslosung, Halter, Center-Win) ============ */
+    bookMode(on) {
+      this._bookMode = !!on;
+      if (this.multBox) this.multBox.visible = !on;   // kein Multiplikator im Book-Modus
+    }
+
+    showBookHolders(specials) {
+      this.hideBookHolders();
+      this._bookHolders = new PIXI.Container();
+      this.fsLayer.addChild(this._bookHolders);
+      const n = specials.length, cx = 150, gy0 = C.GRID_Y + C.GRID_H / 2, gap = 126;
+      const startY = gy0 - (n - 1) * gap / 2;
+      this._bookHolderSlots = [];
+      const NEON = [0x49ff3a, 0x33a0ff, 0xff3cd6];
+      for (let i = 0; i < n; i++) {
+        const col = NEON[i % NEON.length];
+        const h = new PIXI.Container(); h.position.set(cx, startY + i * gap);
+        const g = new PIXI.Graphics();
+        g.beginFill(0x0a0e16, 0.88); g.drawRoundedRect(-56, -56, 112, 112, 14); g.endFill();
+        g.lineStyle(3, col, 0.95); g.drawRoundedRect(-56, -56, 112, 112, 14);
+        h.addChild(g);
+        const lbl = new PIXI.Text("EXPANDING", { fontFamily: "Arial Black, Arial", fontSize: 10.5, fontWeight: "900", fill: col, letterSpacing: 1 });
+        lbl.anchor.set(0.5); lbl.position.set(0, -44); h.addChild(lbl);
+        const sp = new PIXI.Sprite(PIXI.Texture.EMPTY); sp.anchor.set(0.5); sp.width = sp.height = 80; sp.position.set(0, 8);
+        h.addChild(sp);
+        this._bookHolders.addChild(h);
+        this._bookHolderSlots.push({ cont: h, sprite: sp, x: cx, y: startY + i * gap });
+      }
+    }
+    setBookHolder(i, id) {
+      const slot = this._bookHolderSlots && this._bookHolderSlots[i];
+      if (!slot) return;
+      const tex = LF.textures && LF.textures[id];
+      if (tex) { slot.sprite.texture = tex; slot.sprite.width = slot.sprite.height = 80; }
+    }
+    hideBookHolders() {
+      if (this._bookHolders) { if (this._bookHolders.parent) this._bookHolders.parent.removeChild(this._bookHolders); this._bookHolders.destroy({ children: true }); }
+      this._bookHolders = null; this._bookHolderSlots = null;
+    }
+
+    // Coole Auslosung: zentrale "Walze" zykelt durch die Symbole, rastet auf dem gezogenen
+    // ein und fliegt in seinen Halter. Sequenziell für alle gezogenen Specials.
+    async showBookSelection(specials) {
+      const o = this.overlay; o.removeChildren(); o.visible = true; o.alpha = 1;
+      const cx = C.DESIGN_W / 2, cy = C.DESIGN_H / 2;
+      const dim = new PIXI.Graphics(); dim.beginFill(0x05070c, 0.86); dim.drawRect(0, 0, C.DESIGN_W, C.DESIGN_H); dim.endFill(); dim.eventMode = "static"; o.addChild(dim);
+      const title = new PIXI.Text("EXPANDING SYMBOL", { fontFamily: "Arial Black, Arial", fontSize: 32, fontWeight: "900", fill: 0x49ff3a, stroke: 0x06210a, strokeThickness: 7, letterSpacing: 2 });
+      title.anchor.set(0.5); title.position.set(cx, cy - 152); o.addChild(title);
+      const sub = new PIXI.Text("", { fontFamily: "Arial Black, Arial", fontSize: 18, fontWeight: "900", fill: 0xcfe9ff });
+      sub.anchor.set(0.5); sub.position.set(cx, cy - 112); o.addChild(sub);
+      this.showBookHolders(specials);
+      const pool = (C.FREESPINS.book.eligible || []).slice();
+      const ring = new PIXI.Graphics(); ring.lineStyle(5, 0x33a0ff, 0.9); ring.drawRoundedRect(-116, -116, 232, 232, 22); ring.position.set(cx, cy + 4); o.addChild(ring);
+      const reelSp = new PIXI.Sprite(PIXI.Texture.EMPTY); reelSp.anchor.set(0.5); reelSp.width = reelSp.height = 188; reelSp.position.set(cx, cy + 4); o.addChild(reelSp);
+
+      for (let i = 0; i < specials.length; i++) {
+        sub.text = specials.length > 1 ? ("SYMBOL " + (i + 1) + " / " + specials.length) : "";
+        reelSp.alpha = 1; reelSp.position.set(cx, cy + 4); reelSp.width = reelSp.height = 188;
+        if (LF.sound && LF.sound.whoosh) LF.sound.whoosh();
+        await this._reelSpinTo(reelSp, pool, specials[i]);
+        if (LF.sound && LF.sound.connect) LF.sound.connect(4);
+        await LF.delay(220);
+        const slot = this._bookHolderSlots[i];
+        const fly = new PIXI.Sprite(LF.textures[specials[i]]); fly.anchor.set(0.5); fly.width = fly.height = 188; fly.position.set(cx, cy + 4); o.addChild(fly);
+        reelSp.alpha = 0;
+        await Promise.all([
+          LF.tween.to(fly.position, { x: slot.x, y: slot.y + 8 }, 440, LF.ease.inQuad),
+          LF.tween.to(fly, { width: 80, height: 80 }, 440, LF.ease.inQuad),
+        ]);
+        fly.destroy();
+        this.setBookHolder(i, specials[i]);
+        slot.cont.scale.set(1.35); LF.tween.to(slot.cont.scale, { x: 1, y: 1 }, 200, LF.ease.outBack);
+        await LF.delay(180);
+      }
+      await LF.delay(320);
+      await LF.tween.to(o, { alpha: 0 }, 260, LF.ease.outQuad);
+      o.visible = false; o.removeChildren(); o.alpha = 1;
+    }
+
+    // Walze zykelt schnell->langsam und rastet auf targetId ein (ease-out).
+    _reelSpinTo(reelSp, pool, targetId) {
+      const len = pool.length, tIdx = Math.max(0, pool.indexOf(targetId)), end = 3 * len + tIdx;
+      const setIdx = (idx) => { const id = pool[((idx % len) + len) % len]; const tex = LF.textures[id]; if (tex) reelSp.texture = tex; };
+      let _p = 0, last = -1; const driver = {};
+      Object.defineProperty(driver, "p", { configurable: true, get() { return _p; }, set(v) { _p = v; const idx = Math.floor(v * end); if (idx !== last) { last = idx; setIdx(idx); } } });
+      setIdx(0);
+      return LF.tween.to(driver, { p: 1 }, 1450, LF.ease.outCubic).then(() => setIdx(end));
+    }
+
+    // Center-Win: zählt den Feature-Gesamtgewinn hoch (beschleunigend) + Pop.
+    _ensureBookWin() {
+      if (this.bookWinText) return;
+      this.bookWinText = new PIXI.Text("", { fontFamily: "Arial Black, Arial", fontSize: 60, fontWeight: "900", fill: 0xffe24a, stroke: 0x3a2400, strokeThickness: 8, align: "center" });
+      this.bookWinText.anchor.set(0.5); this.bookWinText.position.set(C.DESIGN_W / 2, C.GRID_Y + C.GRID_H / 2); this.bookWinText.alpha = 0;
+      this.fsLayer.addChild(this.bookWinText);
+    }
+    _accentForId(id) {
+      const k = LF.SYMBOL_BY_ID[id] && LF.SYMBOL_BY_ID[id].kind;
+      return k === "scatter" ? 0xff3cd6 : k === "wild" ? 0x33a0ff : k === "high" ? 0xffd21e : k === "mid" ? 0x18e0ff : 0x49ff3a;
+    }
+    async bookCountUp(fromMoney, toMoney, id) {
+      this._ensureBookWin();
+      const t = this.bookWinText; t.visible = true; t.alpha = 1;
+      t.style.fill = id != null ? this._accentForId(id) : 0xffe24a;   // Win in der Symbolfarbe
+      LF.tween.killOf(t.scale); LF.tween.killOf(t);
+      t.scale.set(1.22); LF.tween.to(t.scale, { x: 1, y: 1 }, 200, LF.ease.outBack);
+      let _p = 0; const driver = {};
+      Object.defineProperty(driver, "p", { configurable: true, get() { return _p; }, set(v) { _p = v; t.text = LF.money(fromMoney + (toMoney - fromMoney) * v); } });
+      await LF.tween.to(driver, { p: 1 }, 560, LF.ease.inQuad);   // inQuad = beschleunigend
+      t.text = LF.money(toMoney);
+      LF.tween.to(t, { alpha: 0 }, 420, LF.ease.outQuad).then(() => { if (this.bookWinText) this.bookWinText.visible = false; });
+    }
+
     // Neuen Multi kurz groß mittig zeigen, dann hoch in die Box fliegen lassen,
     // dort sticky setzen + kurzer Box-Bump. -> Promise
     flashMultiplier(value) {
@@ -1209,6 +1326,25 @@
       rows.forEach((r, i) => {
         P.o.addChild(hRockerC(P.fx(0.828), P.fy(yfr[i]), tw, r.get(), (v) => { r.set(v); this._refreshUIIcons(); this._refreshTopIcons(); }));
       });
+
+      // --- Musik-Lautstärke-Regler (unter AMBIENT MUSIC) ---
+      const mv = Math.max(0, Math.min(1, (LF.sound && LF.sound.musicVolume != null) ? LF.sound.musicVolume : 0.42));
+      const slX = P.fx(0.10), slR = P.fx(0.74), slW = slR - slX, slY = P.fy(0.445), slH = P.fh(0.042), pad = 9;
+      const tb = new PIXI.Graphics(); tb.beginFill(0x070708); tb.drawRoundedRect(slX, slY - slH / 2, slW, slH, slH / 2); tb.endFill();
+      tb.lineStyle(1.5, 0x000000, 1); tb.drawRoundedRect(slX + 0.75, slY - slH / 2 + 0.75, slW - 1.5, slH - 1.5, slH / 2); P.o.addChild(tb);
+      const fillW = Math.max(0, (slW - pad * 2) * mv);
+      const fl = new PIXI.Graphics(); fl.beginFill(0x49ff3a, 0.85); fl.drawRoundedRect(slX + pad, slY - slH / 2 + 3, fillW, slH - 6, (slH - 6) / 2); fl.endFill(); P.o.addChild(fl);
+      const kx = slX + pad + (slW - pad * 2) * mv;
+      const kb = new PIXI.Graphics(); kb.beginFill(0x2a2a2e); kb.drawCircle(kx, slY, slH * 0.82); kb.endFill(); kb.lineStyle(2, 0x49ff3a, 0.95); kb.drawCircle(kx, slY, slH * 0.82); P.o.addChild(kb);
+      const vt = pTxtM(Math.round(mv * 100) + "%", 13, 0xeaeaea, { weight: "800", align: "left" }); vt.anchor.set(0, 0.5); vt.position.set(P.fx(0.78), slY); P.o.addChild(vt);
+      const hit = new PIXI.Graphics(); hit.beginFill(0xffffff, 0.001); hit.drawRect(slX - 4, slY - slH, slW + 8, slH * 2); hit.endFill(); hit.eventMode = "static"; hit.cursor = "pointer";
+      hit.on("pointertap", (ev) => {
+        const lp = ev.getLocalPosition(P.o);
+        let fr = (lp.x - (slX + pad)) / (slW - pad * 2); fr = Math.max(0, Math.min(1, fr));
+        if (LF.sound && LF.sound.setMusicVolume) LF.sound.setMusicVolume(fr);
+        this.openSettingsMenu();   // neu zeichnen (Knopf/Fill/Wert aktualisieren)
+      });
+      P.o.addChild(hit);
     }
 
     // === AUTOPLAY SETTINGS (Turbo/Quick/Skip Rocker + Anzahl-Slider + START AUTOPLAY) ===

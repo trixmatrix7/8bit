@@ -112,6 +112,31 @@
     // ganze Feature. Lange (retriggerte) Features klettern in die Hunderter -> Tail bis 10.000×.
     multiplier: { start: 2, perSpin: 3, max: 5000 },
     maxSpins: 400,                // Sicherheits-Cap gegen Endlos-Retrigger
+
+    // ===== FREE-SPINS-MODUS =====
+    // "book"  = Expanding-Symbol-Feature (Book-of-…-Stil): 1–3 zufällig gezogene Symbole,
+    //           die voll auf die Walzen expandieren wo sie landen. KEIN Wild in FS.
+    //           Nur die gezogenen Symbole zahlen (über volle Walzen). Max-Win = Top-Symbol Full-Screen.
+    // "multiplier" = alter progressiver Multiplikator-Modus (Fallback).
+    mode: "book",
+    book: {
+      // Anzahl Expanding-Symbole je Trigger-Stufe (Spins kommen aus `trigger` oben: 3→10, 4→12, 5→15).
+      specials: { 3: 1, 4: 2, 5: 3 },
+      // In FS ziehbarer Pool (Symbol-ids) — KEIN Wild, KEIN Scatter. (Alle Pay-Symbole inkl. K/Q/J.)
+      eligible: ["K", "Q", "J", "CUFFS", "WHISKEY", "BOSS1", "BOSS2"],
+      // Pay je Special = base[id] × coverMult[Anzahl voll bedeckter Walzen] × payScale  (× Einsatz, GESAMT/Spin).
+      // base ≈ Symbolwert; coverMult steil -> Full-Screen (5 Walzen) ist der Jackpot.
+      // BOSS2 (Top) 5 Walzen ≈ 300×60 = 18000 -> durch MAX_WIN_X auf 10.000× gedeckelt (garantierter Max-Win).
+      base: { K: 0.15, Q: 0.2, J: 0.3, CUFFS: 1.5, WHISKEY: 2.5, BOSS1: 14, BOSS2: 50 },
+      coverMult: { 2: 0.2, 3: 1, 4: 5, 5: 670 },
+      payScale: 0.41,   // FS-RTP-Feinregler (per Sim auf ~96% getunt)
+      noWild: true,  // in FS keine Wilds auf den Walzen
+      // Frequenz-Steuerung (entkoppelt von Symbol-Gewichten): P(Zelle = EIN bestimmtes Special)
+      // bestimmt wie oft expandiert wird; höhere Tiers (mehr Specials) decken automatisch mehr ab.
+      specialCellProb: 0.075,
+      scatterCellProb: 0.018,  // P(Zelle = Scatter) für Retrigger in FS (niedrig -> Retrigger selten)
+      retrigger: { 3: 5 },     // 3+ Scatter in FS -> +5 Spins (book-typisch, eigene Schwelle)
+    },
   };
 
   // --- Bonus-Kauf-Menü (3 Cards) ---
@@ -141,14 +166,15 @@
     dropStagger: 70,     // Versatz pro Spalte beim Reinfallen
     dropDuration: 430,   // Falldauer pro Symbol
     winHighlight: 500,   // Win-Anim-Dauer: 30 Frames über 500ms = exakt 1 Frame/60Hz-Tick (gleichmäßig)
-    winHold: 120,        // Ways: volles erleuchtetes Board nur kurz halten (kein langes Einfrieren), dann sanft ausklingen
+    winHold: 55,         // Ways: erleuchtetes Board nur ganz kurz halten -> dann direkt/smooth zurück (kein End-Hänger)
     connectGap: 70,      // Ways: kurze, fließende Trennung zwischen den sequenziellen Verbindungen
     landingDur: 260,     // Dauer der Landing-Animation (fire-and-forget beim Landen) — kurz/snappy
     tumbleDrop: 380,     // Nachrutschen nach Entfernen
     stepPause: 150,      // kleine Pause zwischen den Connection-Schritten
     betweenSpinsFS: 720, // Pause zwischen Free Spins
     sweatSlow: 1.7,      // Anticipation-Fall-Faktor (vorher 2.4 -> jetzt minimal schneller)
-    sweatPause: 200,     // Pause pro Anticipation-Walze
+    sweatHold: 520,      // kurzer STOPP vor jedem Sweat-Reel (nur die nächste Walze leuchtet, dann droppt sie)
+    sweatPause: 200,     // Pause pro Anticipation-Walze (nach dem Drop)
     scatterLoop: 600,    // Dauer eines Scatter-Landing-Glow-Zyklus (loopt während der Tension)
     scatterTension: 1300,// Voller Tension-Hold bei 3+ Scatter (Trigger) — ~"2 Sek"-Gefühl
     scatterTensionShort: 350, // Kurzer Glow bei genau 2 Scatter (kein Trigger -> kein langes Warten)
