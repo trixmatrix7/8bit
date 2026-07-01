@@ -16,3 +16,6 @@ _incoming/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+.vercel
+.env*

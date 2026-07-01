@@ -1,0 +1,14 @@
+node_modules
+.git
+.claude
+.vercel
+generator-export
+assets/hf_*.png
+sim.js
+simfast.js
+bake.js
+tune.js
+calibrate.js
+measure.js
+server.js
+start.bat
